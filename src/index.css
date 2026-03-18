@@ -850,12 +850,24 @@ body {
   overflow: hidden;
 }
 
+.paint-canvas.can-draw {
+  cursor: crosshair;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.paint-role-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-bottom: 0.5rem;
+}
+
 .paint-stroke {
   position: absolute;
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   transform: translate(-50%, -50%);
+  opacity: 0.8;
 }
 
 .paint-hint {

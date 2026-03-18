@@ -37,19 +37,19 @@ function Stars() {
 
 // 🍶 烧酒 - 温控师
 function WineTask() {
-  const { bonfire, setWineTemp, setFireLevel } = useAppStore()
+  const { setWineTemp, requestFireDelta } = useAppStore()
   const [heat, setHeat] = useState(50)
   
   useEffect(() => {
     const timer = setInterval(() => {
       if (Math.abs(heat - 50) < 20) {
-        setFireLevel(bonfire.fireLevel + 0.5)
+        requestFireDelta(0.5)
       } else {
-        setFireLevel(bonfire.fireLevel - 0.3)
+        requestFireDelta(-0.3)
       }
     }, 1000)
     return () => clearInterval(timer)
-  }, [heat, bonfire.fireLevel])
+  }, [heat, requestFireDelta])
   
   const handleMove = (e: React.MouseEvent | React.TouchEvent) => {
     const rect = (e.target as HTMLElement).getBoundingClientRect()
@@ -77,18 +77,18 @@ function WineTask() {
 
 // 🪵 添柴 - 守火人
 function WoodTask() {
-  const { bonfire, setFireLevel } = useAppStore()
+  const { bonfire, requestFireDelta } = useAppStore()
   const [woodCount, setWoodCount] = useState(5)
   const [lastClickTime, setLastClickTime] = useState(0)
   const [combo, setCombo] = useState(0)
   
   useEffect(() => {
     const timer = setInterval(() => {
-      if (woodCount > 0) setFireLevel(Math.max(0, bonfire.fireLevel - 0.2 * (6 - woodCount)))
-      else setFireLevel(Math.max(0, bonfire.fireLevel - 1))
+      if (woodCount > 0) requestFireDelta(-0.2 * (6 - woodCount))
+      else requestFireDelta(-1)
     }, 1000)
     return () => clearInterval(timer)
-  }, [woodCount, bonfire.fireLevel])
+  }, [woodCount, requestFireDelta])
   
   const addWood = () => {
     const now = Date.now()
@@ -97,7 +97,7 @@ function WoodTask() {
     else setCombo(0)
     setWoodCount(prev => Math.min(10, prev + 1))
     const bonus = combo > 3 ? 5 : 2
-    setFireLevel(bonfire.fireLevel + bonus)
+    requestFireDelta(bonus)
     setLastClickTime(now)
   }
   
@@ -176,93 +176,87 @@ function GrillTask() {
   )
 }
 
-// 🎨 画画 - 记录者
+// 🎨 画画 - 共享画板 (Canvas实现流畅线条)
 function PaintTask() {
-  const { bonfire, addCanvasStroke } = useAppStore()
+  const { bonfire, addCanvasStroke, user } = useAppStore()
+  const bonfireUsers = useAppStore(s => s.bonfireUsers)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isDrawing, setIsDrawing] = useState(false)
-  const [lastPos, setLastPos] = useState<{x: number, y: number} | null>(null)
-  const canvasRef = useRef<HTMLDivElement>(null)
+  const lastPosRef = useRef<{x: number, y: number} | null>(null)
+  
+  const myRole = bonfireUsers.find(u => u.id === user?.id)?.role
+  const canDraw = myRole === '画画'
+  
+  // 使用Canvas绘制所有笔画
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    
+    // 清空画布
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    
+    if (bonfire.canvasStrokes.length === 0) return
+    
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 10
+    
+    let currentColor = bonfire.canvasStrokes[0].color
+    ctx.strokeStyle = currentColor
+    ctx.beginPath()
+    ctx.moveTo(bonfire.canvasStrokes[0].x * canvas.width / 100, bonfire.canvasStrokes[0].y * canvas.height / 100)
+    
+    for (let i = 1; i < bonfire.canvasStrokes.length; i++) {
+      const s = bonfire.canvasStrokes[i]
+      if (s.color !== currentColor) {
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.strokeStyle = s.color
+        currentColor = s.color
+      }
+      ctx.lineTo(s.x * canvas.width / 100, s.y * canvas.height / 100)
+    }
+    ctx.stroke()
+  }, [bonfire.canvasStrokes])
   
   const getPos = (e: React.MouseEvent | React.TouchEvent) => {
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return null
     const clientX = 'touches' in e ? e.touches[0].clientX : (e as React.MouseEvent).clientX
     const clientY = 'touches' in e ? e.touches[0].clientY : (e as React.MouseEvent).clientY
-    return {
-      x: ((clientX - rect.left) / rect.width) * 100,
-      y: ((clientY - rect.top) / rect.height) * 100
-    }
+    return { x: ((clientX - rect.left) / rect.width) * 100, y: ((clientY - rect.top) / rect.height) * 100 }
   }
   
   const handleStart = (e: React.MouseEvent | React.TouchEvent) => {
+    if (!canDraw) return
     e.preventDefault()
     setIsDrawing(true)
     const pos = getPos(e)
-    setLastPos(pos)
+    lastPosRef.current = pos
     if (pos) addCanvasStroke({ ...pos, color: '#FF6B35' })
   }
   
   const handleMove = (e: React.MouseEvent | React.TouchEvent) => {
-    if (!isDrawing || !lastPos) return
+    if (!isDrawing || !lastPosRef.current || !canDraw) return
     e.preventDefault()
     const pos = getPos(e)
     if (!pos) return
-    
-    // Draw multiple points between lastPos and pos for smooth line
-    const dx = pos.x - lastPos.x
-    const dy = pos.y - lastPos.y
-    const dist = Math.sqrt(dx * dx + dy * dy)
-    const steps = Math.max(1, Math.floor(dist / 2))
-    
-    const colors = ['#FF6B35', '#FFE66D', '#FF8C42', '#FF7F50']
-    
-    for (let i = 1; i <= steps; i++) {
-      const t = i / steps
-      addCanvasStroke({
-        x: lastPos.x + dx * t,
-        y: lastPos.y + dy * t,
-        color: colors[Math.floor(Math.random() * colors.length)]
-      })
-    }
-    setLastPos(pos)
+    addCanvasStroke({ ...pos, color: '#FF6B35' })
+    lastPosRef.current = pos
   }
   
-  const handleEnd = () => {
-    setIsDrawing(false)
-    setLastPos(null)
-  }
+  const handleEnd = () => { setIsDrawing(false); lastPosRef.current = null }
   
   return (
     <div className="task-panel">
-      <div className="task-title">🎨 记录者 - 共绘</div>
-      <div 
-        ref={canvasRef}
-        className="paint-canvas"
-        onMouseDown={handleStart}
-        onMouseMove={handleMove}
-        onMouseUp={handleEnd}
-        onMouseLeave={handleEnd}
-        onTouchStart={handleStart}
-        onTouchMove={handleMove}
-        onTouchEnd={handleEnd}
-      >
-        {bonfire.canvasStrokes.map((s, i) => (
-          <div 
-            key={i} 
-            className="paint-stroke"
-            style={{ 
-              left: `${s.x}%`, 
-              top: `${s.y}%`,
-              background: s.color,
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%'
-            }} 
-          />
-        ))}
-        {bonfire.canvasStrokes.length === 0 && <div className="paint-hint">拖动绘画</div>}
-        <div className="stroke-count">{bonfire.canvasStrokes.length} 笔</div>
-      </div>
+      <div className="task-title">🎨 {canDraw ? '记录者 - 共绘' : '大家共享的画板'}</div>
+      {!canDraw && <div className="paint-role-hint">只有画画角色可以绘画</div>}
+      <canvas ref={canvasRef} width={300} height={150} className={`paint-canvas ${canDraw ? 'can-draw' : ''}`}
+        onMouseDown={handleStart} onMouseMove={handleMove} onMouseUp={handleEnd} onMouseLeave={handleEnd}
+        onTouchStart={handleStart} onTouchMove={handleMove} onTouchEnd={handleEnd} />
+      <div className="stroke-count">{bonfire.canvasStrokes.length} 笔</div>
     </div>
   )
 }
@@ -450,13 +444,13 @@ function RoleTask() {
 }
 
 export function BonfireRoom() {
-  const { user, bonfireUsers, messages, currentTopic, nextMessageTime, sendMessage, rotateTopic, bonfire, tick } = useAppStore()
+  const { user, bonfireUsers, messages, currentTopic, myNextMessageTime, sendMessage, bonfire, tick } = useAppStore()
   const [inputValue, setInputValue] = useState('')
   const [cooldownRemaining, setCooldownRemaining] = useState(0)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   
   useEffect(() => { const timer = setInterval(tick, 2000); return () => clearInterval(timer) }, [tick])
-  useEffect(() => { if (!nextMessageTime) { setCooldownRemaining(0); return } const interval = setInterval(() => { const remaining = Math.max(0, nextMessageTime - Date.now()); setCooldownRemaining(Math.ceil(remaining / 1000)); if (remaining <= 0) rotateTopic() }, 1000); return () => clearInterval(interval) }, [nextMessageTime, rotateTopic])
+  useEffect(() => { if (!myNextMessageTime) { setCooldownRemaining(0); return } const interval = setInterval(() => { const remaining = Math.max(0, myNextMessageTime - Date.now()); setCooldownRemaining(Math.ceil(remaining / 1000)) }, 1000); return () => clearInterval(interval) }, [myNextMessageTime])
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
   
   const handleSend = () => { if (!inputValue.trim() || cooldownRemaining > 0) return; sendMessage(inputValue.trim()); setInputValue('') }
@@ -475,13 +469,14 @@ export function BonfireRoom() {
       <div className="roles-display">
         {bonfireUsers.map(u => <div key={u.id} className={`role-badge ${u.id === user?.id ? 'my-role' : ''}`}><span>🔥</span><span>{u.name}</span>{u.role && <span>{ROLES.find(r => r.role === u.role)?.emoji}</span>}</div>)}
       </div>
-      {myRole && <div className="my-task-section"><div className="my-task-title">我的任务: {ROLES.find(r => r.role === myRole)?.emoji} {myRole}</div><RoleTask /></div>}
+      {myRole && <div className="my-task-section"><div className="my-task-title">我的任务: {ROLES.find(r => r.role === myRole)?.emoji} {myRole}</div>{myRole !== '画画' && <RoleTask />}</div>}
+      <PaintTask />
       <div className="messages-container">
         {messages.length === 0 ? <div className="empty-state"><p>围坐在篝火旁...</p><p>聊聊 {currentTopic} 吧</p></div> : messages.map(msg => <div key={msg.id} className={`message ${msg.userId === user?.id ? 'my-message' : ''}`}><div className="message-header"><span style={{ color: msg.flameColor }}>🔥</span><span className="message-name">{msg.userName}</span>{msg.role && <span className="message-role">{ROLES.find(r => r.role === msg.role)?.emoji}</span>}</div><div className="message-content">{msg.content}</div><div className="message-time">{msg.timestamp.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</div></div>)}
         <div ref={messagesEndRef} />
       </div>
       <div className="input-area">
-        {cooldownRemaining > 0 ? <div className="cooldown-info">等待 <span className="cooldown-timer">{cooldownRemaining}</span> 秒</div> : <div className="cooldown-info" style={{ color: 'var(--accent)' }}>话题: {currentTopic}</div>}
+        {cooldownRemaining > 0 ? <div className="cooldown-info">你还需要等待 <span className="cooldown-timer">{cooldownRemaining}</span> 秒</div> : <div className="cooldown-info" style={{ color: 'var(--accent)' }}>话题: {currentTopic}</div>}
         <div className="message-input-wrapper">
           <input type="text" className="message-input" placeholder={cooldownRemaining > 0 ? "休息..." : "这一刻，你想对星空/生命/自己说什么？"} value={inputValue} onChange={(e) => setInputValue(e.target.value)} onKeyPress={(e) => { if (e.key === 'Enter') handleSend() }} disabled={cooldownRemaining > 0} />
           <button className="send-btn" onClick={handleSend} disabled={!inputValue.trim() || cooldownRemaining > 0}>➤</button>

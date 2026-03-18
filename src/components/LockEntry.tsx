@@ -108,7 +108,7 @@ export function EntryScreen() {
               <button className="enter-btn" onClick={joinRoom} disabled={!selectedRole}>加入篝火 🔥</button>
             </div>
           ) : (
-            <p style={{color: '#888'}}>等待其他旅人加入...</p>
+            <p style={{color: '#888'}}>已加入 {matchingUsers.length + 1} 人，等待更多旅人加入...</p>
           )}
         </div>
       </div>
